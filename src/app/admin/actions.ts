@@ -1,0 +1,84 @@
+"use server";
+
+import { eq, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { db } from "@/db";
+import { ORDER_STATUSES, orders, products } from "@/db/schema";
+import { checkPassword, createSession, destroySession, requireAdmin } from "@/lib/auth";
+
+export type LoginState = { error: boolean };
+
+export async function login(_prev: LoginState, formData: FormData): Promise<LoginState> {
+  const password = String(formData.get("password") ?? "");
+  if (!checkPassword(password)) {
+    await new Promise((r) => setTimeout(r, 700)); // slows down password guessing
+    return { error: true };
+  }
+  await createSession();
+  redirect("/admin");
+}
+
+export async function logout() {
+  await destroySession();
+  redirect("/admin/login");
+}
+
+export async function updateOrderStatus(formData: FormData) {
+  await requireAdmin();
+  const id = z.uuid().safeParse(formData.get("id"));
+  const status = z.enum(ORDER_STATUSES).safeParse(formData.get("status"));
+  if (!id.success || !status.success) return;
+
+  await db.update(orders).set({ status: status.data, updatedAt: new Date() }).where(eq(orders.id, id.data));
+  revalidatePath("/admin");
+  revalidatePath(`/order/${id.data}`);
+}
+
+const productSchema = z.object({
+  nameEn: z.string().trim().min(1).max(60),
+  nameKn: z.string().trim().min(1).max(60),
+  emoji: z.string().trim().min(1).max(8),
+  pricePerKg: z.coerce.number().int().min(1).max(10000),
+  stepGrams: z.coerce.number().pipe(z.union([z.literal(250), z.literal(500), z.literal(1000)])),
+});
+
+const parseProduct = (fd: FormData) => productSchema.safeParse(Object.fromEntries(fd));
+
+function refreshShop() {
+  revalidatePath("/");
+  revalidatePath("/admin/products");
+}
+
+export async function createProduct(formData: FormData) {
+  await requireAdmin();
+  const data = parseProduct(formData);
+  if (!data.success) return;
+
+  const [{ max }] = await db.select({ max: sql<number>`coalesce(max(${products.sortOrder}), 0)` }).from(products);
+  await db.insert(products).values({ ...data.data, sortOrder: max + 1 });
+  refreshShop();
+}
+
+export async function saveProduct(formData: FormData) {
+  await requireAdmin();
+  const id = z.coerce.number().int().safeParse(formData.get("id"));
+  const data = parseProduct(formData);
+  if (!id.success || !data.success) return;
+
+  await db
+    .update(products)
+    .set({ ...data.data, inStock: formData.get("inStock") === "on" })
+    .where(eq(products.id, id.data));
+  refreshShop();
+}
+
+export async function deleteProduct(formData: FormData) {
+  await requireAdmin();
+  const id = z.coerce.number().int().safeParse(formData.get("id"));
+  if (!id.success) return;
+
+  await db.delete(products).where(eq(products.id, id.data));
+  refreshShop();
+}
