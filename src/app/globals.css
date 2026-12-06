@@ -30,3 +30,16 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sheet-in { animation: none; }
 }
+
+@keyframes quote-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.quote-in { animation: quote-in 0.5s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .quote-in { animation: none; }
+}
+
+/* hide scrollbar on horizontal chip rows */
+.no-scrollbar::-webkit-scrollbar { display: none; }

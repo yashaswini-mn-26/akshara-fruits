@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { placeOrder } from "@/app/actions";
 import type { Product } from "@/db/schema";
-import { formatGrams, formatINR } from "@/lib/format";
+import { formatGrams, formatINR, tpl } from "@/lib/format";
 import type { Dict, Locale } from "@/lib/i18n";
+import FruitImage from "./FruitImage";
 import Stepper from "./Stepper";
 
 export type CartLine = { product: Product; grams: number; total: number };
@@ -36,6 +37,14 @@ export default function CartSheet({
   const [pending, start] = useTransition();
   const [form, setForm] = useState({ name: "", phone: "", address: "" });
   const [error, setError] = useState<keyof Dict["errors"] | null>(null);
+
+  // Rupees saved versus the old (struck-out) prices.
+  const savings = lines.reduce(
+    (s, l) => (l.product.mrpPerKg && l.product.mrpPerKg > l.product.pricePerKg
+      ? s + Math.round(((l.product.mrpPerKg - l.product.pricePerKg) * l.grams) / 1000)
+      : s),
+    0,
+  );
 
   // Remember repeat customers on this device.
   useEffect(() => {
@@ -106,18 +115,18 @@ export default function CartSheet({
                 const name = locale === "kn" ? p.nameKn : p.nameEn;
                 return (
                   <li key={p.id} className="flex items-center gap-3 py-3">
-                    <span className="text-3xl" aria-hidden>
-                      {p.emoji}
-                    </span>
+                    <div className="relative size-14 shrink-0 overflow-hidden rounded-2xl bg-leaf-soft">
+                      <FruitImage imageUrl={p.imageUrl} emoji={p.emoji} alt="" emojiClass="text-3xl" />
+                    </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{name}</p>
                       <p className="text-sm text-ink/60">
                         {formatGrams(grams)} × {formatINR(p.pricePerKg)}
                         {t.perKg}
                       </p>
-                    </div>
-                    <div className="w-36 shrink-0">
-                      <Stepper grams={grams} step={p.stepGrams} label={name} onChange={(d) => onChange(p.id, d)} />
+                      <div className="mt-1.5 w-32">
+                        <Stepper grams={grams} step={p.stepGrams} label={name} onChange={(d) => onChange(p.id, d)} />
+                      </div>
                     </div>
                     <p className="w-16 text-right font-bold tabular-nums">{formatINR(lt)}</p>
                   </li>
@@ -165,6 +174,11 @@ export default function CartSheet({
           {error && (
             <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800">
               {t.errors[error]}
+            </p>
+          )}
+          {savings > 0 && (
+            <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">
+              🎉 {tpl(t.youSave, { n: formatINR(savings) })}
             </p>
           )}
           <div className="flex items-baseline justify-between">
